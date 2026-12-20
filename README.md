@@ -28,7 +28,9 @@
 - `shadowrocket_gpt_maintain-mobile-adblock.conf`：从移动端基础配置生成，并叠加独立广告规则集。
 - `shadowrocket_adblock-only.conf`：不含任何代理策略、以 `FINAL,DIRECT` 兜底的去广告专用基础配置。
 
-日常增删域名路由规则时，三个配置应同步更新。广告规则刷新时，脚本会同时更新
+日常增删域名路由规则时，默认同步三个配置。若指定了设备或文件，只按该范围处理。
+单站改动先检查已有规则和广告命中，不自动拉取上游、刷新其他配置或发布。
+明确要求完整广告规则刷新时，脚本会同时更新
 Johnshall 主规则，以及 `adblock-custom.list` 中受标记管理的 AWAvenue 与 anti-AD
 补充区块，合并手工自定义规则和 `rules/adblock-exceptions.list` 后重新生成
 `rules/adblock.list`，再从移动端基础配置生成 mobile-adblock 配置。
@@ -116,14 +118,22 @@ python3 scripts/sync_johnshall_adblock.py --johnshall-baseline /path/to/verified
 5. 以 `shadowrocket_gpt_maintain-mobile.conf` 为唯一基础，重新生成 `shadowrocket_gpt_maintain-mobile-adblock.conf`。
 
 不要直接编辑生成的 `rules/adblock.list` 或派生配置；自定义拦截和误杀修正应分别写入
-`adblock-custom.list` 与 `adblock-exceptions.list`。也可以在 Codex 中输入快捷指令
-`更新广告拦截规则`，自动执行同步、检查变更、提交并推送。
+`adblock-custom.list` 与 `adblock-exceptions.list`。在 Codex 中输入快捷指令
+`更新广告拦截规则`，默认执行三源同步、检查本次差异及所需测试，按约定在本地提交。
+无变化不建空提交，只说明本地结果。推送需要明确授权，并核实目标和全部待推提交。
+仅编辑单站例外时，若没有可核实的本地源可重建产物，先报告依赖，不能隐式启动全量联网刷新。
 
 东财股票数据接口的 `DIRECT` 规则有意保留在广告层之前，以保证股票信息完整获取。
 这意味着东财子域名优先直连，即使其中个别域名也出现在广告表中；这是明确的可用性取舍，
 不是待修复的规则顺序问题。
 
 ### GMOogway REJECT 补集模块维护
+
+以下发布步骤只适用于已获明确授权的发布任务。现有两阶段定时任务只允许在指定仓库、
+干净的 `main` 分支上运行。先更新远端跟踪引用，核对 `HEAD`、`origin/main` 和远端 main。
+不一致、有未提交改动、已有待推提交或并发修改时，保留现场并停止。不得自动合并、重置或夹带提交。
+第一阶段仅处理三源刷新范围内的四个文件，第二阶段仅处理下述补集模块。
+阶段一发布未核实就不进入第二阶段。此授权不适用于手工操作或组合模块。
 
 补集保留 GMOogway 中所有未被广告列表完整覆盖、且与三份配置的显式 DIRECT/PROXY
 域名范围无交集的规则。较宽的源规则仅被更窄子域部分覆盖时必须保留；域名关系按 DNS
@@ -188,15 +198,22 @@ GMOogway 输入必须已经完成 DIRECT/PROXY 冲突过滤。
 模块头保留四个上游的来源与许可信息：Johnshall 为 CC BY-SA 4.0，AWAvenue 和
 GMOogway 为 GPL-3.0，anti-AD 为 MIT；各来源内容仍受其原许可约束。
 
-重新生成或检查模块：
+### 离线验收与发布边界
+
+仓库根目录运行以下命令。第一条运行三组测试、检查工作区与暂存区差异，并对照当前两个输入检查组合模块。
+第二条可单独核对组合模块。两条命令都不更新仓库产物、不联网、不提交、不推送。
 
 ```bash
-python3 scripts/build_adblock_only_module.py
+bash scripts/check.sh
 python3 scripts/build_adblock_only_module.py --check
 ```
 
-组合模块是确定性快照。三源列表或 GMOogway 补集更新后，应重新运行生成脚本并发布，
-避免出现重复或覆盖缺口。
+`check.sh` 返回 0 表示本地检查通过，1 表示检查未通过，2 表示参数或运行环境有误。
+本地检查不能替代上游有效性、远端回读和设备实测。三源或补集更新后，在两阶段收尾时运行完整检查。
+若组合模块落后，单独报告两阶段实际发布状态和组合模块的差异，不能宣称全部产物已同步。
+组合模块不在上述定时任务的写入与发布范围。仅当获得该文件的更新授权时，才用
+`python3 scripts/build_adblock_only_module.py` 重建；复跑完整检查并审查变更。
+获得相应发布批准后再推送，核对远端提交和发布文件的 SHA-256。
 
 该配置不使用 HTTPS 解密、脚本或 URL Rewrite。域名/IP 拦截无法保证去除所有广告，
 也可能出现误杀；遇到异常时应先结合 Shadowrocket 日志确认命中的规则。
